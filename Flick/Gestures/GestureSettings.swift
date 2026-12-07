@@ -16,6 +16,7 @@ final class GestureSettings {
         static let invertPinch = "com.selim.Flick.invertPinch"
         static let horizontalSplitRatio = "com.selim.Flick.horizontalSplitRatio"
         static let verticalSplitRatio = "com.selim.Flick.verticalSplitRatio"
+        static let edgeSlidersEnabled = "com.selim.Flick.edgeSlidersEnabled"
     }
 
     /// Minimum swipe travel, in points, before it counts as intentional rather than noise.
@@ -61,6 +62,12 @@ final class GestureSettings {
         didSet { UserDefaults.standard.set(Double(verticalSplitRatio), forKey: Key.verticalSplitRatio) }
     }
 
+    /// One-finger slide along the trackpad's left edge sets brightness, right edge sets
+    /// volume — see `EdgeSlideTracker`.
+    var edgeSlidersEnabled: Bool {
+        didSet { UserDefaults.standard.set(edgeSlidersEnabled, forKey: Key.edgeSlidersEnabled) }
+    }
+
     init() {
         let defaults = UserDefaults.standard
         minimumSwipeDistance = Self.storedDouble(defaults, Key.minimumSwipeDistance, default: 60)
@@ -71,6 +78,7 @@ final class GestureSettings {
         invertPinch = Self.storedBool(defaults, Key.invertPinch, default: false)
         horizontalSplitRatio = Self.storedDouble(defaults, Key.horizontalSplitRatio, default: 0.5)
         verticalSplitRatio = Self.storedDouble(defaults, Key.verticalSplitRatio, default: 0.5)
+        edgeSlidersEnabled = Self.storedBool(defaults, Key.edgeSlidersEnabled, default: true)
     }
 
     /// `object(forKey:) as? CGFloat` isn't a reliable cast from the `NSNumber` a stored

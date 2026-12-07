@@ -41,6 +41,18 @@ final class FlickController {
     private let snapPreviewController = SnapPreviewPanelController()
     @ObservationIgnored
     private let actionBadgeController = ActionBadgePanelController()
+    @ObservationIgnored
+    private let levelHUDController = LevelHUDPanelController()
+
+    // MARK: Edge slide state
+
+    /// What the current edge slide is adjusting, and that level as it was when the slide
+    /// began — the slide's travel is applied relative to it, so the level follows the
+    /// finger instead of jumping to wherever on the pad it happens to be.
+    @ObservationIgnored private var edgeSlideKind: SystemLevelKind?
+    @ObservationIgnored private var edgeSlideStartLevel: Float = 0
+    /// Last whole percent written, so the system is only poked when it actually changes.
+    @ObservationIgnored private var edgeSlideLastPercent: Int?
 
     // MARK: Per-gesture state
     //
@@ -80,6 +92,11 @@ final class FlickController {
     /// by this — repositioning a panel is cheap and a no-op when unchanged, so it stays at
     /// raw gesture rate for a fluid, finger-tracking preview.
     @ObservationIgnored private var lastLiveTextUpdateTime: CFAbsoluteTime = 0
+    /// Normalized vertical travel (0...1 of the pad's height) that sweeps a level across
+    /// its full 0–100% range. The finger can't physically reach the pad's very top/bottom
+    /// edge, so a full 1.0 would make 0% or 100% unreachable from a mid-range start.
+    private static let edgeSlideFullScaleTravel: CGFloat = 0.85
+
     /// The magnify stroke's stabilized open/closed reading for the current gesture — see
     /// `stableIsOpen`. Reset at the start of every gesture.
     @ObservationIgnored private var stableMagnifyIsOpen: Bool?
@@ -111,6 +128,9 @@ final class FlickController {
         }
         gestureMonitor.onStrokeCancelled = { [weak self] in
             self?.handleStrokeCancelled()
+        }
+        gestureMonitor.onEdgeSlide = { [weak self] event, cursorAnchor in
+            self?.handleEdgeSlide(event, cursorAnchor: cursorAnchor)
         }
 
         // Turn gestures on immediately if accessibility is already granted, so launching
@@ -219,6 +239,54 @@ final class FlickController {
         case nil:
             activityLog.record("Geste ignoré (pas sur une barre de titre ni le Dock)")
         }
+    }
+
+    // MARK: - Edge slides (brightness / volume)
+
+    /// - Parameter cursorAnchor: where the cursor was at touch-down; it's held there for
+    ///   the whole slide so adjusting a level doesn't also drag the pointer along.
+    private func handleEdgeSlide(_ event: EdgeSlideTracker.Event, cursorAnchor: CGPoint) {
+        switch event {
+        case .began(let side, let travel):
+            guard gestureSettings.edgeSlidersEnabled else { return }
+            let kind: SystemLevelKind = side == .left ? .brightness : .volume
+            guard let start = SystemLevelControl.shared.level(of: kind) else {
+                activityLog.record(kind == .brightness
+                    ? "Luminosité non réglable sur cet écran"
+                    : "Volume non réglable sur cette sortie audio")
+                return
+            }
+            edgeSlideKind = kind
+            edgeSlideStartLevel = start
+            edgeSlideLastPercent = nil
+            CursorFreezer.shared.freeze(at: cursorAnchor)
+            applyEdgeSlide(travel: travel)
+        case .changed(_, let travel):
+            guard edgeSlideKind != nil else { return }
+            CursorFreezer.shared.keepAlive()
+            applyEdgeSlide(travel: travel)
+        case .ended:
+            guard let kind = edgeSlideKind else { return }
+            edgeSlideKind = nil
+            CursorFreezer.shared.unfreeze()
+            levelHUDController.hideSoon()
+            if let percent = edgeSlideLastPercent {
+                activityLog.record("\(kind == .brightness ? "Luminosité" : "Volume") → \(percent) %")
+            }
+        }
+    }
+
+    /// Maps the finger's travel since touch-down onto the level: sweeping
+    /// `edgeSlideFullScaleTravel` of the pad's height moves the level by 100%.
+    private func applyEdgeSlide(travel: CGFloat) {
+        guard let kind = edgeSlideKind else { return }
+        let delta = Float(travel / Self.edgeSlideFullScaleTravel)
+        let level = min(max(edgeSlideStartLevel + delta, 0), 1)
+        let percent = Int((level * 100).rounded())
+        guard percent != edgeSlideLastPercent else { return }
+        edgeSlideLastPercent = percent
+        SystemLevelControl.shared.set(kind, to: Float(percent) / 100)
+        levelHUDController.show(kind, percent: percent)
     }
 
     // MARK: - Classification

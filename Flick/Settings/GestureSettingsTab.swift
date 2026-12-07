@@ -57,6 +57,16 @@ struct GestureSettingsTab: View {
                     .cardRowPadding()
                 }
 
+                SettingsSection(title: "Bords du trackpad") {
+                    orientationRow("Luminosité à gauche, son à droite", isOn: Binding(
+                        get: { settings.edgeSlidersEnabled }, set: { settings.edgeSlidersEnabled = $0 }
+                    ))
+                }
+                Text("Glisse un doigt de bas en haut (ou de haut en bas) collé au bord gauche ou droit du trackpad. Toute la hauteur du trackpad correspond à 100 %.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(FlickTheme.textTertiary)
+                    .padding(.leading, 4)
+
                 SettingsSection(title: "Orientation") {
                     orientationRow("Inverser horizontal", isOn: Binding(
                         get: { settings.invertHorizontal }, set: { settings.invertHorizontal = $0 }

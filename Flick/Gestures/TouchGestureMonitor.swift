@@ -52,6 +52,12 @@ final class TouchGestureMonitor {
     /// the watchdog decided its terminating event was lost (see `checkStrokeLiveness`),
     /// or monitoring stopped mid-gesture. Nothing should be applied; previews just go away.
     @ObservationIgnored var onStrokeCancelled: (() -> Void)?
+    /// One-finger slide along the trackpad's left/right edge (brightness/volume) — see
+    /// `EdgeSlideTracker`. Independent of the stroke callbacks above: a slide is a
+    /// one-finger touch, which never produces a scroll or pinch stroke.
+    /// The second argument is where the cursor was (Quartz global coordinates) when the
+    /// finger first touched down — before the travel needed to recognize the slide moved it.
+    @ObservationIgnored var onEdgeSlide: ((EdgeSlideTracker.Event, CGPoint) -> Void)?
 
     @ObservationIgnored private var globalMonitor: Any?
     @ObservationIgnored private var localMonitor: Any?
@@ -80,6 +86,9 @@ final class TouchGestureMonitor {
         var consecutiveNonPinchFrames = 0
         /// Fingers touching this device as of its most recent frame — see `anyFingerDown`.
         var touchingCount = 0
+        var edgeSlide = EdgeSlideTracker()
+        /// Cursor position when the current edge-slide candidate touched down.
+        var edgeSlideCursorAnchor: CGPoint = .zero
     }
 
     /// What one raw multitouch frame boils down to, computed on the driver's thread so only
@@ -89,6 +98,8 @@ final class TouchGestureMonitor {
         let touchingCount: Int
         /// Normalized distance between the two fingers, when exactly two are touching.
         let pairDistance: CGFloat?
+        /// Normalized position of the finger, when exactly one is touching.
+        let singleFinger: CGPoint?
     }
 
     @ObservationIgnored private var rawMultitouchFrameCount = 0
@@ -205,7 +216,13 @@ final class TouchGestureMonitor {
                 let dy = CGFloat(first.1 - second.1)
                 pairDistance = (dx * dx + dy * dy).squareRoot()
             }
-            let sample = MultitouchSample(device: device, touchingCount: touching, pairDistance: pairDistance)
+            var singleFinger: CGPoint?
+            if touching == 1, let first {
+                singleFinger = CGPoint(x: CGFloat(first.0), y: CGFloat(first.1))
+            }
+            let sample = MultitouchSample(
+                device: device, touchingCount: touching, pairDistance: pairDistance, singleFinger: singleFinger
+            )
             DispatchQueue.main.async {
                 self?.handleMultitouchSample(sample)
             }
@@ -218,6 +235,7 @@ final class TouchGestureMonitor {
         MultitouchSupport.shared.stop()
         MultitouchSupport.shared.onFrame = nil
         isMultitouchActive = false
+        endEdgeSlides()
         pinchTrackingByDevice.removeAll()
         activeMagnifyDevice = nil
     }
@@ -228,6 +246,7 @@ final class TouchGestureMonitor {
     private func restartMultitouch() {
         guard isMonitoring else { return }
         if isStrokeActive, stroke.kind == .magnify { cancelActiveStroke() }
+        endEdgeSlides()
         pinchTrackingByDevice.removeAll()
         activeMagnifyDevice = nil
         MultitouchSupport.shared.restart()
@@ -302,6 +321,19 @@ final class TouchGestureMonitor {
             lastFingerDownTime = now
             if isStrokeActive { lastStrokeActivityTime = now }
         }
+        let wasCandidate = state.edgeSlide.isCandidate
+        // Magic Mouse touches are fed as "no finger" so its tracker never leaves `.idle`.
+        let isTrackpad = MultitouchSupport.shared.isTrackpad(device)
+        let edgeEvent = state.edgeSlide.feed(
+            touchingCount: isTrackpad ? sample.touchingCount : 0,
+            singleFinger: isTrackpad ? sample.singleFinger : nil
+        )
+        if !wasCandidate, state.edgeSlide.isCandidate {
+            state.edgeSlideCursorAnchor = CGEvent(source: nil)?.location ?? .zero
+        }
+        if let edgeEvent {
+            onEdgeSlide?(edgeEvent, state.edgeSlideCursorAnchor)
+        }
 
         guard let distance = sample.pairDistance else {
             flushDiagnostics(tap: "\(sample.touchingCount) doigt(s) au contact")
@@ -337,6 +369,16 @@ final class TouchGestureMonitor {
             state.pendingDelta = 0
             activeMagnifyDevice = device
             handleMagnifyDelta(committed, at: NSEvent.mouseLocation)
+        }
+    }
+
+    /// Closes out any edge slide in progress before the per-device state is thrown away,
+    /// so its HUD doesn't stay stranded on screen.
+    private func endEdgeSlides() {
+        for device in pinchTrackingByDevice.keys {
+            if let event = pinchTrackingByDevice[device]?.edgeSlide.reset() {
+                onEdgeSlide?(event, pinchTrackingByDevice[device]?.edgeSlideCursorAnchor ?? .zero)
+            }
         }
     }
 

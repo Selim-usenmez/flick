@@ -48,6 +48,9 @@ private typealias MTRegisterContactFrameCallbackFn = @convention(c) (MTDeviceRef
 private typealias MTUnregisterContactFrameCallbackFn = @convention(c) (MTDeviceRef?, MTContactCallback?) -> Void
 private typealias MTDeviceStartFn = @convention(c) (MTDeviceRef?, Int32) -> Void
 private typealias MTDeviceStopFn = @convention(c) (MTDeviceRef?) -> Void
+private typealias MTDeviceGetSensorSurfaceDimensionsFn = @convention(c) (
+    MTDeviceRef?, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>
+) -> Int32
 
 /// Dynamically-loaded (`dlopen`/`dlsym`) binding to Apple's private
 /// `MultitouchSupport.framework` — there's no public header to link against, so every
@@ -68,12 +71,16 @@ final class MultitouchSupport {
     private var unregisterCallback: MTUnregisterContactFrameCallbackFn?
     private var deviceStart: MTDeviceStartFn?
     private var deviceStop: MTDeviceStopFn?
+    private var surfaceDimensions: MTDeviceGetSensorSurfaceDimensionsFn?
     /// The array returned by `MTDeviceCreateList` owns the device objects. It's kept alive
     /// here for exactly as long as those devices are registered/started, and released in
     /// `stop()` — releasing it earlier would free devices the framework is still
     /// delivering frames for.
     private var deviceList: CFMutableArray?
     private var devices: [MTDeviceRef] = []
+    /// Devices whose touch surface is taller than it is wide — a Magic Mouse, never a
+    /// trackpad. Filled in by `start()`; only read on main, where `start()` runs too.
+    private var mouseDevices: Set<MTDeviceRef> = []
 
     private(set) var isAvailable = false
 
@@ -110,6 +117,10 @@ final class MultitouchSupport {
         unregisterCallback = unsafeBitCast(unregisterSym, to: MTUnregisterContactFrameCallbackFn.self)
         deviceStart = unsafeBitCast(startSym, to: MTDeviceStartFn.self)
         deviceStop = unsafeBitCast(stopSym, to: MTDeviceStopFn.self)
+        // Optional: without it every device is simply assumed to be a trackpad.
+        if let dimensionsSym = dlsym(handle, "MTDeviceGetSensorSurfaceDimensions") {
+            surfaceDimensions = unsafeBitCast(dimensionsSym, to: MTDeviceGetSensorSurfaceDimensionsFn.self)
+        }
         isAvailable = true
     }
 
@@ -127,6 +138,7 @@ final class MultitouchSupport {
             registerCallback(device, multitouchFrameCallback)
             deviceStart(device, 0)
             devices.append(device)
+            if isMouseShaped(device) { mouseDevices.insert(device) }
         }
     }
 
@@ -142,7 +154,22 @@ final class MultitouchSupport {
             deviceStop(device)
         }
         devices.removeAll()
+        mouseDevices.removeAll()
         deviceList = nil
+    }
+
+    /// `false` for a Magic Mouse — its surface also reports one-finger touches, but a
+    /// vertical slide there is just scrolling, not a trackpad-edge gesture.
+    func isTrackpad(_ device: UnsafeMutableRawPointer) -> Bool {
+        !mouseDevices.contains(device)
+    }
+
+    private func isMouseShaped(_ device: MTDeviceRef) -> Bool {
+        guard let surfaceDimensions else { return false }
+        var width: Int32 = 0
+        var height: Int32 = 0
+        guard surfaceDimensions(device, &width, &height) == 0, width > 0, height > 0 else { return false }
+        return height > width
     }
 
     /// Tears the device set down and re-enumerates it from scratch. The driver silently
