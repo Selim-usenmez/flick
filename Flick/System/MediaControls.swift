@@ -33,9 +33,14 @@ enum MediaKey: Int {
     }
 }
 
-/// Turns clicks on particular spots of the trackpad into media actions: a click in the
-/// middle of the top strip toggles play/pause, a double-click in the bottom-right corner
+/// Turns presses on particular spots of the trackpad into media actions: a press in the
+/// middle of the top strip toggles play/pause, a double press in the bottom-right corner
 /// toggles mute (see `TrackpadZones`).
+///
+/// A press is either a click (physical, or the system's tap-to-click) or a raw tap seen by
+/// `TrackpadTapTracker` — the latter so a light tap works even with tap-to-click off. With
+/// it on, one physical tap arrives both ways, in either order; each press carries the
+/// multitouch `touchID` it came from, and a touch only ever counts once.
 ///
 /// A click event doesn't say where on the pad it happened, so `fingerPosition` supplies
 /// the last one-finger position the multitouch stream saw. The click is swallowed by a
@@ -45,10 +50,11 @@ enum MediaKey: Int {
 final class MediaClickInterceptor {
     static let shared = MediaClickInterceptor()
 
-    /// Normalized trackpad position of the finger behind a click happening now, or `nil`
-    /// if the click didn't come from a single finger on a trackpad (a mouse, two fingers…).
-    var fingerPosition: (() -> CGPoint?)?
-    /// Whether clicks should be intercepted at all right now.
+    /// Normalized trackpad position of the finger behind a click happening now, and the
+    /// touch it belongs to — or `nil` if the click didn't come from a single finger on a
+    /// trackpad (a mouse, two fingers…).
+    var fingerPosition: (() -> (position: CGPoint, touchID: Int)?)?
+    /// Whether presses should be acted on (and clicks intercepted) at all right now.
     var isActive: (() -> Bool)?
     var onAction: ((MediaKey) -> Void)?
 
@@ -56,10 +62,14 @@ final class MediaClickInterceptor {
     /// A mouse-down was swallowed: swallow everything up to and including its mouse-up, so
     /// apps never see a drag or release without the press that started it.
     fileprivate var isSwallowingPress = false
-    private var lastMuteCornerClick: CFAbsoluteTime = 0
+    /// The touch whose press was last counted — a second report of it is the same press.
+    private var lastHandledTouchID: Int?
+    /// The touch that completed a mute double press; its click (if any) is swallowed.
+    private var muteTouchID: Int?
+    private var lastMuteCornerPress: CFAbsoluteTime = 0
 
-    /// Max gap between the two clicks of a mute double-click.
-    private static let doubleClickInterval: CFAbsoluteTime = 0.4
+    /// Max gap between the two presses of a mute double press.
+    private static let doublePressInterval: CFAbsoluteTime = 0.5
 
     /// Created once and left installed; the callback is a cheap pass-through whenever
     /// `isActive` says no. Fails silently without the Accessibility permission — call again
@@ -85,21 +95,40 @@ final class MediaClickInterceptor {
         if let eventTap { CGEvent.tapEnable(tap: eventTap, enable: true) }
     }
 
+    /// A raw tap from the multitouch stream.
+    func handleTap(at position: CGPoint, touchID: Int) {
+        _ = registerPress(at: position, touchID: touchID)
+    }
+
     /// Decides what to do with a mouse-down: `true` swallows it.
     fileprivate func handleMouseDown() -> Bool {
-        guard isActive?() == true, let position = fingerPosition?() else { return false }
+        guard let finger = fingerPosition?() else { return false }
+        return registerPress(at: finger.position, touchID: finger.touchID)
+    }
+
+    /// Counts a press (once per touch) and returns whether a click for it should be
+    /// swallowed.
+    private func registerPress(at position: CGPoint, touchID: Int) -> Bool {
+        guard isActive?() == true else { return false }
+        let isRepeat = touchID == lastHandledTouchID
         if TrackpadZones.isPlayPause(position) {
-            onAction?(.playPause)
+            if !isRepeat {
+                lastHandledTouchID = touchID
+                onAction?(.playPause)
+            }
             return true
         }
         if TrackpadZones.isMuteCorner(position) {
+            if isRepeat { return touchID == muteTouchID }
+            lastHandledTouchID = touchID
             let now = CFAbsoluteTimeGetCurrent()
-            if now - lastMuteCornerClick <= Self.doubleClickInterval {
-                lastMuteCornerClick = 0
+            if now - lastMuteCornerPress <= Self.doublePressInterval {
+                lastMuteCornerPress = 0
+                muteTouchID = touchID
                 onAction?(.mute)
                 return true
             }
-            lastMuteCornerClick = now
+            lastMuteCornerPress = now
         }
         return false
     }

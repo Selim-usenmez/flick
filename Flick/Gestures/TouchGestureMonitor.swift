@@ -58,6 +58,17 @@ final class TouchGestureMonitor {
     /// The second argument is where the cursor was (Quartz global coordinates) when the
     /// finger first touched down — before the travel needed to recognize the slide moved it.
     @ObservationIgnored var onEdgeSlide: ((EdgeSlideTracker.Event, CGPoint) -> Void)?
+    /// One-finger tap on a trackpad, from raw touches (works with "Tap to click" off): the
+    /// normalized position and the touch's `touchID`.
+    @ObservationIgnored var onTap: ((CGPoint, Int) -> Void)?
+    /// Where the only finger on a trackpad (never a Magic Mouse) was last seen, normalized,
+    /// when, and which touch it belonged to (see `touchSequence`). Kept after the finger
+    /// lifts: a tap-to-click arrives just *after* lift-off, and still needs to know where
+    /// on the pad it happened.
+    @ObservationIgnored private(set) var lastSingleFinger: (position: CGPoint, time: CFAbsoluteTime, touchID: Int)?
+    /// Incremented each time a trackpad goes from no finger to touched, so a click and a
+    /// raw tap produced by the same physical touch can be recognized as one press.
+    @ObservationIgnored private var touchSequence = 0
 
     @ObservationIgnored private var globalMonitor: Any?
     @ObservationIgnored private var localMonitor: Any?
@@ -87,6 +98,7 @@ final class TouchGestureMonitor {
         /// Fingers touching this device as of its most recent frame — see `anyFingerDown`.
         var touchingCount = 0
         var edgeSlide = EdgeSlideTracker()
+        var tap = TrackpadTapTracker()
         /// Cursor position when the current edge-slide candidate touched down.
         var edgeSlideCursorAnchor: CGPoint = .zero
     }
@@ -313,6 +325,7 @@ final class TouchGestureMonitor {
         let device = sample.device
         var state = pinchTrackingByDevice[device] ?? PinchTrackingState()
         defer { pinchTrackingByDevice[device] = state }
+        let wasTouching = state.touchingCount > 0
         state.touchingCount = sample.touchingCount
 
         let now = CFAbsoluteTimeGetCurrent()
@@ -324,9 +337,21 @@ final class TouchGestureMonitor {
         let wasCandidate = state.edgeSlide.isCandidate
         // Magic Mouse touches are fed as "no finger" so its tracker never leaves `.idle`.
         let isTrackpad = MultitouchSupport.shared.isTrackpad(device)
+        if isTrackpad {
+            if !wasTouching, sample.touchingCount > 0 { touchSequence += 1 }
+            if let finger = sample.singleFinger {
+                lastSingleFinger = (finger, now, touchSequence)
+            }
+            if let tapPosition = state.tap.feed(
+                touchingCount: sample.touchingCount, singleFinger: sample.singleFinger, now: now
+            ) {
+                onTap?(tapPosition, touchSequence)
+            }
+        }
         let edgeEvent = state.edgeSlide.feed(
             touchingCount: isTrackpad ? sample.touchingCount : 0,
-            singleFinger: isTrackpad ? sample.singleFinger : nil
+            singleFinger: isTrackpad ? sample.singleFinger : nil,
+            now: now
         )
         if !wasCandidate, state.edgeSlide.isCandidate {
             state.edgeSlideCursorAnchor = CGEvent(source: nil)?.location ?? .zero

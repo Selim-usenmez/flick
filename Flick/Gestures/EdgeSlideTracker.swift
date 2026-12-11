@@ -39,6 +39,48 @@ enum TrackpadZones {
     }
 }
 
+/// Recognizes a one-finger tap from raw touches — short and nearly still — so the media
+/// zones answer a light tap even with "Tap to click" turned off in System Settings.
+struct TrackpadTapTracker {
+    /// Longest touch that still counts as a tap.
+    static let maxDuration: TimeInterval = 0.25
+    /// Furthest the finger may wander, in normalized units, and still count as a tap.
+    static let maxMovement: CGFloat = 0.03
+
+    private enum Phase {
+        case idle
+        case tracking(start: CGPoint, time: TimeInterval)
+        /// Disqualified (second finger, moved, too long) — wait for every finger to lift.
+        case invalid
+    }
+
+    private var phase: Phase = .idle
+
+    /// Same inputs as `EdgeSlideTracker.feed`. Returns where the tap landed on the frame
+    /// the finger lifts, if the touch was a tap.
+    mutating func feed(touchingCount: Int, singleFinger: CGPoint?, now: TimeInterval) -> CGPoint? {
+        if touchingCount == 0 {
+            defer { phase = .idle }
+            if case .tracking(let start, let time) = phase, now - time <= Self.maxDuration { return start }
+            return nil
+        }
+        guard touchingCount == 1, let finger = singleFinger else {
+            phase = .invalid
+            return nil
+        }
+        switch phase {
+        case .idle:
+            phase = .tracking(start: finger, time: now)
+        case .tracking(let start, let time):
+            let moved = hypot(finger.x - start.x, finger.y - start.y)
+            if moved > Self.maxMovement || now - time > Self.maxDuration { phase = .invalid }
+        case .invalid:
+            break
+        }
+        return nil
+    }
+}
+
 /// Recognizes one-finger gestures that start pressed against an edge of the trackpad,
 /// from raw `MultitouchSupport` finger positions (normalized 0...1, origin at the pad's
 /// bottom-left, so `y` grows as the finger moves *up*):

@@ -61,8 +61,12 @@ struct GestureSettingsTab: View {
                     orientationRow("Luminosité à gauche, son à droite", isOn: Binding(
                         get: { settings.edgeSlidersEnabled }, set: { settings.edgeSlidersEnabled = $0 }
                     ))
+                    CardDivider()
+                    orientationRow("Musique en haut, muet en bas à droite", isOn: Binding(
+                        get: { settings.mediaZonesEnabled }, set: { settings.mediaZonesEnabled = $0 }
+                    ))
                 }
-                Text("Glisse un doigt de bas en haut (ou de haut en bas) collé au bord gauche ou droit du trackpad. Toute la hauteur du trackpad correspond à 100 %.")
+                Text("Glisse un doigt de bas en haut (ou de haut en bas) collé au bord gauche ou droit du trackpad. Toute la hauteur du trackpad correspond à 100 %. Le long du bord du haut, glisse vers la droite pour la piste suivante, vers la gauche pour la précédente  ; clique ou tape au milieu pour lecture/pause. Double-clique ou tape deux fois dans le coin en bas à droite pour couper le son.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(FlickTheme.textTertiary)
                     .padding(.leading, 4)

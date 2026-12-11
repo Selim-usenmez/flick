@@ -17,6 +17,7 @@ final class GestureSettings {
         static let horizontalSplitRatio = "com.selim.Flick.horizontalSplitRatio"
         static let verticalSplitRatio = "com.selim.Flick.verticalSplitRatio"
         static let edgeSlidersEnabled = "com.selim.Flick.edgeSlidersEnabled"
+        static let mediaZonesEnabled = "com.selim.Flick.mediaZonesEnabled"
     }
 
     /// Minimum swipe travel, in points, before it counts as intentional rather than noise.
@@ -68,6 +69,13 @@ final class GestureSettings {
         didSet { UserDefaults.standard.set(edgeSlidersEnabled, forKey: Key.edgeSlidersEnabled) }
     }
 
+    /// Top strip of the trackpad controls playback (flick right/left for next/previous,
+    /// click in the middle for play/pause) and a double-click in the bottom-right corner
+    /// toggles mute — see `TrackpadZones` and `MediaClickInterceptor`.
+    var mediaZonesEnabled: Bool {
+        didSet { UserDefaults.standard.set(mediaZonesEnabled, forKey: Key.mediaZonesEnabled) }
+    }
+
     init() {
         let defaults = UserDefaults.standard
         minimumSwipeDistance = Self.storedDouble(defaults, Key.minimumSwipeDistance, default: 60)
@@ -79,6 +87,7 @@ final class GestureSettings {
         horizontalSplitRatio = Self.storedDouble(defaults, Key.horizontalSplitRatio, default: 0.5)
         verticalSplitRatio = Self.storedDouble(defaults, Key.verticalSplitRatio, default: 0.5)
         edgeSlidersEnabled = Self.storedBool(defaults, Key.edgeSlidersEnabled, default: true)
+        mediaZonesEnabled = Self.storedBool(defaults, Key.mediaZonesEnabled, default: true)
     }
 
     /// `object(forKey:) as? CGFloat` isn't a reliable cast from the `NSNumber` a stored

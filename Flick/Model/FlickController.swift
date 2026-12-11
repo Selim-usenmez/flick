@@ -53,6 +53,8 @@ final class FlickController {
     @ObservationIgnored private var edgeSlideStartLevel: Float = 0
     /// Last whole percent written, so the system is only poked when it actually changes.
     @ObservationIgnored private var edgeSlideLastPercent: Int?
+    /// A top-strip track flick fired and its finger is still down (cursor held).
+    @ObservationIgnored private var isHoldingMediaSwipe = false
 
     // MARK: Per-gesture state
     //
@@ -96,6 +98,9 @@ final class FlickController {
     /// its full 0–100% range. The finger can't physically reach the pad's very top/bottom
     /// edge, so a full 1.0 would make 0% or 100% unreachable from a mid-range start.
     private static let edgeSlideFullScaleTravel: CGFloat = 0.85
+    /// How recently a finger must have been seen on the trackpad for a click to count as
+    /// coming from it. A tap-to-click is delivered just after lift-off, so this can't be 0.
+    private static let clickFingerFreshness: CFAbsoluteTime = 0.35
 
     /// The magnify stroke's stabilized open/closed reading for the current gesture — see
     /// `stableIsOpen`. Reset at the start of every gesture.
@@ -132,6 +137,22 @@ final class FlickController {
         gestureMonitor.onEdgeSlide = { [weak self] event, cursorAnchor in
             self?.handleEdgeSlide(event, cursorAnchor: cursorAnchor)
         }
+        MediaClickInterceptor.shared.isActive = { [weak self] in
+            guard let self else { return false }
+            return self.isEnabled && self.gestureSettings.mediaZonesEnabled
+        }
+        MediaClickInterceptor.shared.fingerPosition = { [weak self] in
+            guard let finger = self?.gestureMonitor.lastSingleFinger,
+                  CFAbsoluteTimeGetCurrent() - finger.time <= Self.clickFingerFreshness
+            else { return nil }
+            return (finger.position, finger.touchID)
+        }
+        gestureMonitor.onTap = { position, touchID in
+            MediaClickInterceptor.shared.handleTap(at: position, touchID: touchID)
+        }
+        MediaClickInterceptor.shared.onAction = { [weak self] key in
+            self?.performMediaKey(key)
+        }
 
         // Turn gestures on immediately if accessibility is already granted, so launching
         // the app is enough to start using it — no hunting through the menu bar first.
@@ -157,6 +178,7 @@ final class FlickController {
         isEnabled = enabled
         if enabled {
             gestureMonitor.start()
+            MediaClickInterceptor.shared.installIfNeeded()
         } else {
             gestureMonitor.stop()
         }
@@ -265,7 +287,21 @@ final class FlickController {
             guard edgeSlideKind != nil else { return }
             CursorFreezer.shared.keepAlive()
             applyEdgeSlide(travel: travel)
+        case .swiped(let direction):
+            guard gestureSettings.mediaZonesEnabled else { return }
+            isHoldingMediaSwipe = true
+            // Hold the cursor for the rest of the touch, like a slide — the flick is
+            // otherwise also a horizontal pointer move.
+            CursorFreezer.shared.freeze(at: cursorAnchor)
+            performMediaKey(direction == .next ? .next : .previous)
+        case .held:
+            if isHoldingMediaSwipe { CursorFreezer.shared.keepAlive() }
         case .ended:
+            if isHoldingMediaSwipe {
+                isHoldingMediaSwipe = false
+                CursorFreezer.shared.unfreeze()
+                return
+            }
             guard let kind = edgeSlideKind else { return }
             edgeSlideKind = nil
             CursorFreezer.shared.unfreeze()
@@ -273,6 +309,16 @@ final class FlickController {
             if let percent = edgeSlideLastPercent {
                 activityLog.record("\(kind == .brightness ? "Luminosité" : "Volume") → \(percent) %")
             }
+        }
+    }
+
+    private func performMediaKey(_ key: MediaKey) {
+        key.press()
+        switch key {
+        case .playPause: activityLog.record("Lecture / pause")
+        case .next: activityLog.record("Piste suivante")
+        case .previous: activityLog.record("Piste précédente")
+        case .mute: activityLog.record("Son coupé / rétabli")
         }
     }
 
