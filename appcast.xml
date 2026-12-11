@@ -6,6 +6,18 @@
         <description>Mises à jour de Flick</description>
         <language>fr</language>
         <item>
+            <title>Version 5.1</title>
+            <pubDate>Fri, 11 Dec 2026 11:15:00 +0100</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.3</sparkle:minimumSystemVersion>
+            <enclosure
+                url="https://github.com/Selim-usenmez/flick/releases/download/v5.1/Flick.zip"
+                sparkle:edSignature="rce/qFYacPUomdOYgAPuGeosteiJHr8v/3+RiJXFhqHXBOTk7LSFkyIBzOQgWFS8N1V6vdEM5XZo2ycyWVliCg=="
+                length="1677615"
+                type="application/octet-stream" />
+        </item>
+        <item>
             <title>Version 5</title>
             <pubDate>Mon, 16 Nov 2026 13:52:20 +0100</pubDate>
             <sparkle:version>8</sparkle:version>
