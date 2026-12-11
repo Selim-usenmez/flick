@@ -35,7 +35,7 @@ enum MediaKey: Int {
 
 /// Turns presses on particular spots of the trackpad into media actions: a press in the
 /// middle of the top strip toggles play/pause, a double press in the bottom-right corner
-/// toggles mute (see `TrackpadZones`).
+/// toggles mute (see `EdgeZoneConfig`).
 ///
 /// A press is either a click (physical, or the system's tap-to-click) or a raw tap seen by
 /// `TrackpadTapTracker` — the latter so a light tap works even with tap-to-click off. With
@@ -56,6 +56,8 @@ final class MediaClickInterceptor {
     var fingerPosition: (() -> (position: CGPoint, touchID: Int)?)?
     /// Whether presses should be acted on (and clicks intercepted) at all right now.
     var isActive: (() -> Bool)?
+    /// Current zone geometry and which media actions are switched on.
+    var config: () -> EdgeZoneConfig = { EdgeZoneConfig() }
     var onAction: ((MediaKey) -> Void)?
 
     private var eventTap: CFMachPort?
@@ -111,14 +113,15 @@ final class MediaClickInterceptor {
     private func registerPress(at position: CGPoint, touchID: Int) -> Bool {
         guard isActive?() == true else { return false }
         let isRepeat = touchID == lastHandledTouchID
-        if TrackpadZones.isPlayPause(position) {
+        let config = config()
+        if config.isPlayPause(position) {
             if !isRepeat {
                 lastHandledTouchID = touchID
                 onAction?(.playPause)
             }
             return true
         }
-        if TrackpadZones.isMuteCorner(position) {
+        if config.isMuteCorner(position) {
             if isRepeat { return touchID == muteTouchID }
             lastHandledTouchID = touchID
             let now = CFAbsoluteTimeGetCurrent()

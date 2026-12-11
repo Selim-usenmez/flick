@@ -16,8 +16,21 @@ final class GestureSettings {
         static let invertPinch = "com.selim.Flick.invertPinch"
         static let horizontalSplitRatio = "com.selim.Flick.horizontalSplitRatio"
         static let verticalSplitRatio = "com.selim.Flick.verticalSplitRatio"
-        static let edgeSlidersEnabled = "com.selim.Flick.edgeSlidersEnabled"
-        static let mediaZonesEnabled = "com.selim.Flick.mediaZonesEnabled"
+        // Single switches from v5.1, now only read as the starting value of the finer
+        // per-action switches below.
+        static let legacyEdgeSlidersEnabled = "com.selim.Flick.edgeSlidersEnabled"
+        static let legacyMediaZonesEnabled = "com.selim.Flick.mediaZonesEnabled"
+        static let brightnessEdgeEnabled = "com.selim.Flick.brightnessEdgeEnabled"
+        static let volumeEdgeEnabled = "com.selim.Flick.volumeEdgeEnabled"
+        static let trackSwipeEnabled = "com.selim.Flick.trackSwipeEnabled"
+        static let playPauseEnabled = "com.selim.Flick.playPauseEnabled"
+        static let muteEnabled = "com.selim.Flick.muteEnabled"
+        static let edgeWidth = "com.selim.Flick.edgeWidth"
+        static let topStripHeight = "com.selim.Flick.topStripHeight"
+        static let edgeCommitTravel = "com.selim.Flick.edgeCommitTravel"
+        static let edgeCommitWindow = "com.selim.Flick.edgeCommitWindow"
+        static let edgeMaxContactSize = "com.selim.Flick.edgeMaxContactSize"
+        static let edgeSlideFullScaleTravel = "com.selim.Flick.edgeSlideFullScaleTravel"
     }
 
     /// Minimum swipe travel, in points, before it counts as intentional rather than noise.
@@ -63,18 +76,83 @@ final class GestureSettings {
         didSet { UserDefaults.standard.set(Double(verticalSplitRatio), forKey: Key.verticalSplitRatio) }
     }
 
-    /// One-finger slide along the trackpad's left edge sets brightness, right edge sets
-    /// volume — see `EdgeSlideTracker`.
-    var edgeSlidersEnabled: Bool {
-        didSet { UserDefaults.standard.set(edgeSlidersEnabled, forKey: Key.edgeSlidersEnabled) }
+    // MARK: Trackpad edges — see `EdgeSlideTracker` / `EdgeZoneConfig`
+
+    /// One-finger slide along the left edge sets display brightness.
+    var brightnessEdgeEnabled: Bool {
+        didSet { UserDefaults.standard.set(brightnessEdgeEnabled, forKey: Key.brightnessEdgeEnabled) }
+    }
+    /// One-finger slide along the right edge sets output volume.
+    var volumeEdgeEnabled: Bool {
+        didSet { UserDefaults.standard.set(volumeEdgeEnabled, forKey: Key.volumeEdgeEnabled) }
+    }
+    /// One-finger flick right/left along the top strip: next/previous track.
+    var trackSwipeEnabled: Bool {
+        didSet { UserDefaults.standard.set(trackSwipeEnabled, forKey: Key.trackSwipeEnabled) }
+    }
+    /// Click or tap in the middle of the top strip: play/pause.
+    var playPauseEnabled: Bool {
+        didSet { UserDefaults.standard.set(playPauseEnabled, forKey: Key.playPauseEnabled) }
+    }
+    /// Double click or double tap in the bottom-right corner: mute.
+    var muteEnabled: Bool {
+        didSet { UserDefaults.standard.set(muteEnabled, forKey: Key.muteEnabled) }
+    }
+    /// Fraction of the pad's width the left/right strips cover.
+    var edgeWidth: CGFloat {
+        didSet { UserDefaults.standard.set(Double(edgeWidth), forKey: Key.edgeWidth) }
+    }
+    /// Fraction of the pad's height the top strip covers.
+    var topStripHeight: CGFloat {
+        didSet { UserDefaults.standard.set(Double(topStripHeight), forKey: Key.topStripHeight) }
+    }
+    /// Fraction of the pad a finger must travel along an edge before a gesture starts.
+    var edgeCommitTravel: CGFloat {
+        didSet { UserDefaults.standard.set(Double(edgeCommitTravel), forKey: Key.edgeCommitTravel) }
+    }
+    /// Seconds after touch-down within which `edgeCommitTravel` must be reached.
+    var edgeCommitWindow: CGFloat {
+        didSet { UserDefaults.standard.set(Double(edgeCommitWindow), forKey: Key.edgeCommitWindow) }
+    }
+    /// Largest contact (MultitouchSupport `size`) still treated as a fingertip; `0` = off.
+    var edgeMaxContactSize: CGFloat {
+        didSet { UserDefaults.standard.set(Double(edgeMaxContactSize), forKey: Key.edgeMaxContactSize) }
+    }
+    /// Fraction of the pad's height a slide must cover to sweep a level from 0 to 100%.
+    var edgeSlideFullScaleTravel: CGFloat {
+        didSet { UserDefaults.standard.set(Double(edgeSlideFullScaleTravel), forKey: Key.edgeSlideFullScaleTravel) }
     }
 
-    /// Top strip of the trackpad controls playback (flick right/left for next/previous,
-    /// click in the middle for play/pause) and a double-click in the bottom-right corner
-    /// toggles mute — see `TrackpadZones` and `MediaClickInterceptor`.
-    var mediaZonesEnabled: Bool {
-        didSet { UserDefaults.standard.set(mediaZonesEnabled, forKey: Key.mediaZonesEnabled) }
+    /// The edge settings as the trackers consume them. Cheap enough to read every frame.
+    var edgeZoneConfig: EdgeZoneConfig {
+        EdgeZoneConfig(
+            brightnessEnabled: brightnessEdgeEnabled,
+            volumeEnabled: volumeEdgeEnabled,
+            trackSwipeEnabled: trackSwipeEnabled,
+            playPauseEnabled: playPauseEnabled,
+            muteEnabled: muteEnabled,
+            edgeWidth: edgeWidth,
+            topStripHeight: topStripHeight,
+            commitTravel: edgeCommitTravel,
+            commitWindow: TimeInterval(edgeCommitWindow),
+            maxContactSize: Float(edgeMaxContactSize)
+        )
     }
+
+    /// Puts every trackpad-edge tuning value back to its default; on/off switches are kept.
+    func resetEdgeTuning() {
+        let defaults = EdgeZoneConfig()
+        edgeWidth = defaults.edgeWidth
+        topStripHeight = defaults.topStripHeight
+        edgeCommitTravel = defaults.commitTravel
+        edgeCommitWindow = CGFloat(defaults.commitWindow)
+        edgeMaxContactSize = CGFloat(defaults.maxContactSize)
+        edgeSlideFullScaleTravel = Self.defaultEdgeSlideFullScaleTravel
+    }
+
+    /// The finger can't physically reach the pad's very top/bottom edge, so a full 1.0
+    /// would make 0% or 100% unreachable from a mid-range start.
+    static let defaultEdgeSlideFullScaleTravel: CGFloat = 0.85
 
     init() {
         let defaults = UserDefaults.standard
@@ -86,8 +164,26 @@ final class GestureSettings {
         invertPinch = Self.storedBool(defaults, Key.invertPinch, default: false)
         horizontalSplitRatio = Self.storedDouble(defaults, Key.horizontalSplitRatio, default: 0.5)
         verticalSplitRatio = Self.storedDouble(defaults, Key.verticalSplitRatio, default: 0.5)
-        edgeSlidersEnabled = Self.storedBool(defaults, Key.edgeSlidersEnabled, default: true)
-        mediaZonesEnabled = Self.storedBool(defaults, Key.mediaZonesEnabled, default: true)
+        let edgeDefaults = EdgeZoneConfig()
+        let legacyEdges = Self.storedBool(defaults, Key.legacyEdgeSlidersEnabled, default: true)
+        let legacyMedia = Self.storedBool(defaults, Key.legacyMediaZonesEnabled, default: true)
+        brightnessEdgeEnabled = Self.storedBool(defaults, Key.brightnessEdgeEnabled, default: legacyEdges)
+        volumeEdgeEnabled = Self.storedBool(defaults, Key.volumeEdgeEnabled, default: legacyEdges)
+        trackSwipeEnabled = Self.storedBool(defaults, Key.trackSwipeEnabled, default: legacyMedia)
+        playPauseEnabled = Self.storedBool(defaults, Key.playPauseEnabled, default: legacyMedia)
+        muteEnabled = Self.storedBool(defaults, Key.muteEnabled, default: legacyMedia)
+        edgeWidth = Self.storedDouble(defaults, Key.edgeWidth, default: edgeDefaults.edgeWidth)
+        topStripHeight = Self.storedDouble(defaults, Key.topStripHeight, default: edgeDefaults.topStripHeight)
+        edgeCommitTravel = Self.storedDouble(defaults, Key.edgeCommitTravel, default: edgeDefaults.commitTravel)
+        edgeCommitWindow = Self.storedDouble(
+            defaults, Key.edgeCommitWindow, default: CGFloat(edgeDefaults.commitWindow)
+        )
+        edgeMaxContactSize = Self.storedDouble(
+            defaults, Key.edgeMaxContactSize, default: CGFloat(edgeDefaults.maxContactSize)
+        )
+        edgeSlideFullScaleTravel = Self.storedDouble(
+            defaults, Key.edgeSlideFullScaleTravel, default: Self.defaultEdgeSlideFullScaleTravel
+        )
     }
 
     /// `object(forKey:) as? CGFloat` isn't a reliable cast from the `NSNumber` a stored

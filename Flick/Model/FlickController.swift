@@ -94,10 +94,6 @@ final class FlickController {
     /// by this — repositioning a panel is cheap and a no-op when unchanged, so it stays at
     /// raw gesture rate for a fluid, finger-tracking preview.
     @ObservationIgnored private var lastLiveTextUpdateTime: CFAbsoluteTime = 0
-    /// Normalized vertical travel (0...1 of the pad's height) that sweeps a level across
-    /// its full 0–100% range. The finger can't physically reach the pad's very top/bottom
-    /// edge, so a full 1.0 would make 0% or 100% unreachable from a mid-range start.
-    private static let edgeSlideFullScaleTravel: CGFloat = 0.85
     /// How recently a finger must have been seen on the trackpad for a click to count as
     /// coming from it. A tap-to-click is delivered just after lift-off, so this can't be 0.
     private static let clickFingerFreshness: CFAbsoluteTime = 0.35
@@ -139,8 +135,10 @@ final class FlickController {
         }
         MediaClickInterceptor.shared.isActive = { [weak self] in
             guard let self else { return false }
-            return self.isEnabled && self.gestureSettings.mediaZonesEnabled
+            return self.isEnabled
         }
+        MediaClickInterceptor.shared.config = { [gestureSettings] in gestureSettings.edgeZoneConfig }
+        gestureMonitor.edgeZoneConfig = { [gestureSettings] in gestureSettings.edgeZoneConfig }
         MediaClickInterceptor.shared.fingerPosition = { [weak self] in
             guard let finger = self?.gestureMonitor.lastSingleFinger,
                   CFAbsoluteTimeGetCurrent() - finger.time <= Self.clickFingerFreshness
@@ -270,7 +268,6 @@ final class FlickController {
     private func handleEdgeSlide(_ event: EdgeSlideTracker.Event, cursorAnchor: CGPoint) {
         switch event {
         case .began(let side, let travel):
-            guard gestureSettings.edgeSlidersEnabled else { return }
             let kind: SystemLevelKind = side == .left ? .brightness : .volume
             guard let start = SystemLevelControl.shared.level(of: kind) else {
                 activityLog.record(kind == .brightness
@@ -288,7 +285,6 @@ final class FlickController {
             CursorFreezer.shared.keepAlive()
             applyEdgeSlide(travel: travel)
         case .swiped(let direction):
-            guard gestureSettings.mediaZonesEnabled else { return }
             isHoldingMediaSwipe = true
             // Hold the cursor for the rest of the touch, like a slide — the flick is
             // otherwise also a horizontal pointer move.
@@ -323,10 +319,11 @@ final class FlickController {
     }
 
     /// Maps the finger's travel since touch-down onto the level: sweeping
-    /// `edgeSlideFullScaleTravel` of the pad's height moves the level by 100%.
+    /// `GestureSettings.edgeSlideFullScaleTravel` of the pad's height moves the level by 100%.
     private func applyEdgeSlide(travel: CGFloat) {
         guard let kind = edgeSlideKind else { return }
-        let delta = Float(travel / Self.edgeSlideFullScaleTravel)
+        let fullScale = max(gestureSettings.edgeSlideFullScaleTravel, 0.1)
+        let delta = Float(travel / fullScale)
         let level = min(max(edgeSlideStartLevel + delta, 0), 1)
         let percent = Int((level * 100).rounded())
         guard percent != edgeSlideLastPercent else { return }

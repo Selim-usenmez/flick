@@ -69,6 +69,15 @@ final class TouchGestureMonitor {
     /// Incremented each time a trackpad goes from no finger to touched, so a click and a
     /// raw tap produced by the same physical touch can be recognized as one press.
     @ObservationIgnored private var touchSequence = 0
+    /// Current edge-gesture settings, read every frame — see `GestureSettings.edgeZoneConfig`.
+    @ObservationIgnored var edgeZoneConfig: () -> EdgeZoneConfig = { EdgeZoneConfig() }
+    /// Largest contact size the current trackpad touch has reached so far.
+    @ObservationIgnored private var currentTouchPeakSize: Float = 0
+    /// Largest contact size (MultitouchSupport `size`) the previous one-finger trackpad
+    /// touch reached, published once that touch lifts — the live reading the Trackpad
+    /// settings tab shows to calibrate palm rejection. Only changes once per touch, so
+    /// observing it costs nothing at frame rate.
+    private(set) var lastTouchPeakSize: Float?
 
     @ObservationIgnored private var globalMonitor: Any?
     @ObservationIgnored private var localMonitor: Any?
@@ -110,8 +119,8 @@ final class TouchGestureMonitor {
         let touchingCount: Int
         /// Normalized distance between the two fingers, when exactly two are touching.
         let pairDistance: CGFloat?
-        /// Normalized position of the finger, when exactly one is touching.
-        let singleFinger: CGPoint?
+        /// The finger, when exactly one is touching.
+        let singleFinger: SingleFinger?
     }
 
     @ObservationIgnored private var rawMultitouchFrameCount = 0
@@ -217,10 +226,13 @@ final class TouchGestureMonitor {
             var touching = 0
             var first: (Float, Float)?
             var second: (Float, Float)?
+            var firstSize: Float = 0
             for finger in fingers where finger.size > Self.minimumFingerSize {
                 touching += 1
-                if first == nil { first = (finger.normalizedX, finger.normalizedY) }
-                else if second == nil { second = (finger.normalizedX, finger.normalizedY) }
+                if first == nil {
+                    first = (finger.normalizedX, finger.normalizedY)
+                    firstSize = finger.size
+                } else if second == nil { second = (finger.normalizedX, finger.normalizedY) }
             }
             var pairDistance: CGFloat?
             if touching == 2, let first, let second {
@@ -228,9 +240,11 @@ final class TouchGestureMonitor {
                 let dy = CGFloat(first.1 - second.1)
                 pairDistance = (dx * dx + dy * dy).squareRoot()
             }
-            var singleFinger: CGPoint?
+            var singleFinger: SingleFinger?
             if touching == 1, let first {
-                singleFinger = CGPoint(x: CGFloat(first.0), y: CGFloat(first.1))
+                singleFinger = SingleFinger(
+                    position: CGPoint(x: CGFloat(first.0), y: CGFloat(first.1)), size: firstSize
+                )
             }
             let sample = MultitouchSample(
                 device: device, touchingCount: touching, pairDistance: pairDistance, singleFinger: singleFinger
@@ -337,21 +351,31 @@ final class TouchGestureMonitor {
         let wasCandidate = state.edgeSlide.isCandidate
         // Magic Mouse touches are fed as "no finger" so its tracker never leaves `.idle`.
         let isTrackpad = MultitouchSupport.shared.isTrackpad(device)
+        let config = edgeZoneConfig()
         if isTrackpad {
-            if !wasTouching, sample.touchingCount > 0 { touchSequence += 1 }
+            if !wasTouching, sample.touchingCount > 0 {
+                touchSequence += 1
+                currentTouchPeakSize = 0
+            }
             if let finger = sample.singleFinger {
-                lastSingleFinger = (finger, now, touchSequence)
+                lastSingleFinger = (finger.position, now, touchSequence)
+                currentTouchPeakSize = max(currentTouchPeakSize, finger.size)
+            }
+            if wasTouching, sample.touchingCount == 0, currentTouchPeakSize > 0 {
+                lastTouchPeakSize = currentTouchPeakSize
+                currentTouchPeakSize = 0
             }
             if let tapPosition = state.tap.feed(
-                touchingCount: sample.touchingCount, singleFinger: sample.singleFinger, now: now
+                touchingCount: sample.touchingCount, finger: sample.singleFinger, now: now, config: config
             ) {
                 onTap?(tapPosition, touchSequence)
             }
         }
         let edgeEvent = state.edgeSlide.feed(
             touchingCount: isTrackpad ? sample.touchingCount : 0,
-            singleFinger: isTrackpad ? sample.singleFinger : nil,
-            now: now
+            finger: isTrackpad ? sample.singleFinger : nil,
+            now: now,
+            config: config
         )
         if !wasCandidate, state.edgeSlide.isCandidate {
             state.edgeSlideCursorAnchor = CGEvent(source: nil)?.location ?? .zero

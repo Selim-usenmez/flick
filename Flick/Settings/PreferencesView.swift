@@ -8,12 +8,13 @@ struct PreferencesView: View {
     static let windowID = "preferences"
 
     private enum Tab: CaseIterable {
-        case general, gestures, shortcuts, about
+        case general, gestures, trackpad, shortcuts, about
 
         var label: String {
             switch self {
             case .general: return "Général"
             case .gestures: return "Gestes"
+            case .trackpad: return "Trackpad"
             case .shortcuts: return "Raccourcis"
             case .about: return "À propos"
             }
@@ -22,6 +23,7 @@ struct PreferencesView: View {
             switch self {
             case .general: return "gearshape"
             case .gestures: return "hand.draw"
+            case .trackpad: return "rectangle.and.hand.point.up.left"
             case .shortcuts: return "command"
             case .about: return "info"
             }
@@ -30,6 +32,7 @@ struct PreferencesView: View {
             switch self {
             case .general: return Color(hex: 0x8E8E93)
             case .gestures: return FlickTheme.accent
+            case .trackpad: return Color(hex: 0x30B0C7)
             case .shortcuts: return Color(hex: 0x5E5CE6)
             case .about: return Color(hex: 0x636366)
             }
@@ -96,6 +99,7 @@ struct PreferencesView: View {
         switch selection {
         case .general: GeneralSettingsTab(controller: controller)
         case .gestures: GestureSettingsTab(settings: controller.gestureSettings)
+        case .trackpad: TrackpadSettingsTab(settings: controller.gestureSettings, monitor: controller.gestureMonitor)
         case .shortcuts: ShortcutsSettingsTab()
         case .about: AboutTab(controller: controller)
         }
